@@ -1,0 +1,1533 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartGarden Pro — Điều Khiển Vườn Thông Minh</title>
+    <meta name="description" content="Hệ thống điều khiển vườn thông minh – giám sát nhiệt độ, độ ẩm và thiết bị theo thời gian thực.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        /* ===================== RESET & TOKENS ===================== */
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --bg: #080e1a;
+            --surface: rgba(255,255,255,0.04);
+            --surface-hover: rgba(255,255,255,0.07);
+            --border: rgba(255,255,255,0.09);
+            --border-bright: rgba(255,255,255,0.18);
+            --text: #e8edf5;
+            --text-muted: #7a8ca0;
+            --text-sub: #4a5a6a;
+            --green: #22c55e;
+            --green-glow: rgba(34,197,94,0.25);
+            --green-dim: rgba(34,197,94,0.12);
+            --red: #ef4444;
+            --red-glow: rgba(239,68,68,0.25);
+            --red-dim: rgba(239,68,68,0.12);
+            --blue: #3b82f6;
+            --blue-glow: rgba(59,130,246,0.3);
+            --amber: #f59e0b;
+            --amber-glow: rgba(245,158,11,0.25);
+            --cyan: #06b6d4;
+            --cyan-glow: rgba(6,182,212,0.25);
+            --purple: #a855f7;
+            --purple-glow: rgba(168,85,247,0.25);
+            --radius: 16px;
+            --radius-sm: 10px;
+            --radius-xs: 6px;
+            --transition: 0.25s cubic-bezier(0.4,0,0.2,1);
+        }
+
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ===================== ANIMATED BG ===================== */
+        .bg-orb {
+            position: fixed;
+            border-radius: 50%;
+            filter: blur(120px);
+            opacity: 0.15;
+            pointer-events: none;
+            z-index: 0;
+            animation: floatOrb 12s ease-in-out infinite;
+        }
+        .bg-orb-1 { width: 600px; height: 600px; background: #1a4d2e; top: -150px; left: -150px; animation-delay: 0s; }
+        .bg-orb-2 { width: 500px; height: 500px; background: #0c3356; top: 40%; right: -100px; animation-delay: 4s; }
+        .bg-orb-3 { width: 400px; height: 400px; background: #2a1a4e; bottom: -100px; left: 30%; animation-delay: 8s; }
+
+        @keyframes floatOrb {
+            0%, 100% { transform: translate(0,0) scale(1); }
+            33% { transform: translate(20px,-20px) scale(1.05); }
+            66% { transform: translate(-15px,15px) scale(0.97); }
+        }
+
+        /* ===================== BACKGROUND GRID ===================== */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+            background-size: 60px 60px;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* ===================== LAYOUT ===================== */
+        .page-wrapper {
+            position: relative;
+            z-index: 1;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 32px 20px 60px;
+        }
+
+        /* ===================== HEADER ===================== */
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 36px;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .brand-icon {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #1a6b3a, #0d4a28);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 26px;
+            box-shadow: 0 0 30px rgba(34,197,94,0.3), 0 4px 16px rgba(0,0,0,0.4);
+            border: 1px solid rgba(34,197,94,0.3);
+            flex-shrink: 0;
+        }
+
+        .brand-text h1 {
+            font-size: 22px;
+            font-weight: 800;
+            background: linear-gradient(135deg, #e8edf5, #a0c0ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            letter-spacing: -0.5px;
+        }
+
+        .brand-text p {
+            font-size: 13px;
+            color: var(--text-muted);
+            font-weight: 400;
+            margin-top: 2px;
+        }
+
+        .connection-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 50px;
+            padding: 8px 16px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-muted);
+            transition: var(--transition);
+        }
+
+        .connection-badge.connected { color: var(--green); border-color: rgba(34,197,94,0.3); background: var(--green-dim); }
+        .connection-badge.disconnected { color: var(--red); border-color: rgba(239,68,68,0.3); background: var(--red-dim); }
+
+        .connection-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        .connection-badge.connected .connection-dot {
+            animation: pulse-dot 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 currentColor; }
+            50% { opacity: 0.8; transform: scale(1.1); box-shadow: 0 0 0 4px rgba(34,197,94,0); }
+        }
+
+        /* ===================== TIMESTAMP ===================== */
+        .timestamp-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 28px;
+            font-size: 13px;
+            color: var(--text-sub);
+        }
+        .timestamp-bar span { color: var(--text-muted); }
+
+        /* ===================== CARD ===================== */
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 24px;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            transition: border-color var(--transition), box-shadow var(--transition);
+        }
+
+        .card:hover { border-color: var(--border-bright); }
+
+        .card-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 13px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            margin-bottom: 20px;
+        }
+
+        .card-title-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+
+        /* ===================== GRID ===================== */
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+        .grid-main { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
+
+        @media (max-width: 900px) { .grid-main { grid-template-columns: 1fr; } }
+        @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } .grid-3 { grid-template-columns: 1fr 1fr; } }
+
+        /* Compact card for system stats */
+        .card-compact {
+            padding: 16px 18px;
+        }
+        .card-compact .card-title {
+            font-size: 11px;
+            margin-bottom: 12px;
+        }
+        .card-compact .insight-row {
+            padding: 7px 0;
+            font-size: 11.5px;
+        }
+        .card-compact .insight-val {
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        /* ===================== SENSOR CARDS ===================== */
+        .sensor-card {
+            border-radius: var(--radius);
+            padding: 24px;
+            position: relative;
+            overflow: hidden;
+            transition: transform var(--transition), box-shadow var(--transition);
+        }
+
+        .sensor-card:hover { transform: translateY(-2px); }
+
+        .sensor-card-temp {
+            background: linear-gradient(135deg, rgba(245,158,11,0.12), rgba(239,68,68,0.08));
+            border: 1px solid rgba(245,158,11,0.2);
+        }
+
+        .sensor-card-hum {
+            background: linear-gradient(135deg, rgba(6,182,212,0.12), rgba(59,130,246,0.08));
+            border: 1px solid rgba(6,182,212,0.2);
+        }
+
+        .sensor-card-status {
+            background: linear-gradient(135deg, rgba(168,85,247,0.12), rgba(59,130,246,0.08));
+            border: 1px solid rgba(168,85,247,0.2);
+        }
+
+        .sensor-card-light {
+            background: linear-gradient(135deg, rgba(250,204,21,0.1), rgba(245,158,11,0.06));
+            border: 1px solid rgba(250,204,21,0.2);
+        }
+
+        .sensor-card-rain {
+            background: linear-gradient(135deg, rgba(56,189,248,0.12), rgba(99,102,241,0.07));
+            border: 1px solid rgba(56,189,248,0.22);
+        }
+
+        /* ===================== LIGHT BAR ===================== */
+        .light-bar-wrap {
+            height: 6px;
+            background: rgba(255,255,255,0.07);
+            border-radius: 50px;
+            overflow: hidden;
+            margin-top: 14px;
+        }
+
+        .light-bar {
+            height: 100%;
+            border-radius: 50px;
+            background: linear-gradient(to right, #1c1c2e, #facc15, #fff7ae);
+            transition: width 0.9s ease;
+            width: 0%;
+        }
+
+        /* ===================== WEATHER DISPLAY ===================== */
+        .weather-icon-wrap {
+            font-size: 52px;
+            line-height: 1;
+            margin: 8px 0 6px;
+            display: block;
+        }
+
+        .weather-label {
+            font-size: 15px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        .weather-sub {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .rain-anim { animation: rain-bounce 1.2s ease-in-out infinite; }
+        .sun-anim  { animation: sun-spin 8s linear infinite; }
+        .cloud-anim{ animation: float-mist 3s ease-in-out infinite; }
+
+        @keyframes rain-bounce {
+            0%, 100% { transform: translateY(0); }
+            40%       { transform: translateY(6px); }
+        }
+
+        @keyframes sun-spin {
+            from { transform: rotate(0deg); }
+            to   { transform: rotate(360deg); }
+        }
+
+        .yellow-color { color: #facc15; }
+        .sky-color    { color: #38bdf8; }
+
+        .sensor-label {
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .sensor-value {
+            font-size: 48px;
+            font-weight: 800;
+            letter-spacing: -2px;
+            line-height: 1;
+            margin-bottom: 4px;
+        }
+
+        .sensor-unit {
+            font-size: 20px;
+            font-weight: 400;
+            opacity: 0.6;
+            letter-spacing: 0;
+        }
+
+        .sensor-sub {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 6px;
+        }
+
+        .sensor-glow {
+            position: absolute;
+            right: -30px;
+            bottom: -30px;
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            opacity: 0.1;
+        }
+
+        .temp-color { color: var(--amber); }
+        .hum-color { color: var(--cyan); }
+        .mode-color-auto { color: var(--green); }
+        .mode-color-manual { color: var(--purple); }
+
+        /* ===================== MODE SWITCHER ===================== */
+        .mode-switcher {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            background: rgba(0,0,0,0.3);
+            border-radius: var(--radius-sm);
+            padding: 4px;
+            gap: 4px;
+        }
+
+        .mode-btn {
+            padding: 14px 12px;
+            border: none;
+            border-radius: var(--radius-xs);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all var(--transition);
+            color: var(--text-muted);
+            background: transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            letter-spacing: 0.03em;
+        }
+
+        .mode-btn.auto-active {
+            background: linear-gradient(135deg, #1a5c32, #0d3d21);
+            color: var(--green);
+            box-shadow: 0 0 20px var(--green-glow), 0 2px 8px rgba(0,0,0,0.4);
+            border: 1px solid rgba(34,197,94,0.3);
+        }
+
+        .mode-btn.manual-active {
+            background: linear-gradient(135deg, #3b1a6b, #25104a);
+            color: var(--purple);
+            box-shadow: 0 0 20px var(--purple-glow), 0 2px 8px rgba(0,0,0,0.4);
+            border: 1px solid rgba(168,85,247,0.3);
+        }
+
+        .mode-btn:not(.auto-active):not(.manual-active):hover {
+            background: var(--surface-hover);
+            color: var(--text);
+        }
+
+        /* ===================== THRESHOLD SLIDER ===================== */
+        .threshold-item { margin-bottom: 28px; }
+        .threshold-item:last-child { margin-bottom: 0; }
+
+        .threshold-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .threshold-label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text);
+        }
+
+        .threshold-label span.icon {
+            font-size: 16px;
+        }
+
+        .threshold-value {
+            display: flex;
+            align-items: baseline;
+            gap: 2px;
+        }
+
+        .threshold-number {
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .threshold-unit {
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .threshold-desc {
+            font-size: 12px;
+            color: var(--text-sub);
+            margin-bottom: 10px;
+        }
+
+        /* Slider Styling */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            background: rgba(255,255,255,0.08);
+            border-radius: 50px;
+            outline: none;
+            cursor: pointer;
+            transition: background var(--transition);
+        }
+
+        input[type="range"].temp-slider {
+            background: linear-gradient(to right, var(--amber) calc(var(--pct, 50%) * 1), rgba(255,255,255,0.08) calc(var(--pct, 50%) * 1));
+        }
+
+        input[type="range"].hum-slider {
+            background: linear-gradient(to right, var(--cyan) calc(var(--pct, 50%) * 1), rgba(255,255,255,0.08) calc(var(--pct, 50%) * 1));
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+            cursor: pointer;
+            transition: transform var(--transition), box-shadow var(--transition);
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+        }
+
+        input[type="range"].temp-slider::-webkit-slider-thumb {
+            box-shadow: 0 0 10px var(--amber-glow), 0 2px 8px rgba(0,0,0,0.4);
+        }
+
+        input[type="range"].hum-slider::-webkit-slider-thumb {
+            box-shadow: 0 0 10px var(--cyan-glow), 0 2px 8px rgba(0,0,0,0.4);
+        }
+
+        /* ===================== DEVICE CARDS ===================== */
+        .device-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+        .device-card {
+            border-radius: var(--radius-sm);
+            padding: 20px;
+            border: 1px solid var(--border);
+            background: rgba(0,0,0,0.25);
+            transition: all var(--transition);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .device-card.on {
+            border-color: rgba(34,197,94,0.35);
+            background: rgba(34,197,94,0.07);
+            box-shadow: 0 0 30px rgba(34,197,94,0.1);
+        }
+
+        .device-card.off {
+            border-color: rgba(239,68,68,0.2);
+        }
+
+        .device-card-icon {
+            font-size: 32px;
+            margin-bottom: 12px;
+            display: block;
+            transition: transform var(--transition);
+        }
+
+        .device-card.on .device-card-icon { animation: spin-fan 1.5s linear infinite; }
+        .device-card.mist-on .device-card-icon { animation: float-mist 2s ease-in-out infinite; }
+
+        @keyframes spin-fan {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes float-mist {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-4px); }
+        }
+
+        .device-name {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text);
+            margin-bottom: 4px;
+        }
+
+        .device-status-text {
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-muted);
+        }
+
+        .device-card.on .device-status-text { color: var(--green); }
+        .device-card.off .device-status-text { color: var(--red); }
+
+        .device-toggle-btn {
+            display: block;
+            width: 100%;
+            margin-top: 14px;
+            padding: 9px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-xs);
+            background: rgba(255,255,255,0.05);
+            color: var(--text-muted);
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all var(--transition);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        .device-card.on .device-toggle-btn {
+            border-color: rgba(239,68,68,0.3);
+            color: var(--red);
+            background: rgba(239,68,68,0.08);
+        }
+
+        .device-card.on .device-toggle-btn:hover {
+            background: rgba(239,68,68,0.18);
+            box-shadow: 0 0 12px var(--red-glow);
+        }
+
+        .device-card.off .device-toggle-btn {
+            border-color: rgba(34,197,94,0.3);
+            color: var(--green);
+            background: rgba(34,197,94,0.08);
+        }
+
+        .device-card.off .device-toggle-btn:hover {
+            background: rgba(34,197,94,0.18);
+            box-shadow: 0 0 12px var(--green-glow);
+        }
+
+        .device-card-ripple {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+        }
+
+        .device-card.on .device-card-ripple::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            animation: ripple-glow 3s ease-in-out infinite;
+            background: radial-gradient(circle at 50% 100%, rgba(34,197,94,0.1), transparent 70%);
+        }
+
+        @keyframes ripple-glow {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+
+        /* ===================== STATUS INDICATOR ===================== */
+        .status-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 50px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+        }
+
+        .status-chip.on {
+            background: var(--green-dim);
+            color: var(--green);
+            border: 1px solid rgba(34,197,94,0.25);
+        }
+
+        .status-chip.off {
+            background: rgba(255,255,255,0.05);
+            color: var(--text-sub);
+            border: 1px solid var(--border);
+        }
+
+        .status-chip-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        .status-chip.on .status-chip-dot { animation: pulse-dot 2s infinite; }
+
+        /* ===================== THRESHOLD LIVE STATUS ===================== */
+        /* Hiển thị trong CẢ hai chế độ Auto và Manual */
+        .threshold-live {
+            margin-top: 10px;
+            padding: 8px 12px;
+            border-radius: var(--radius-xs);
+            font-size: 12px;
+            font-weight: 500;
+            line-height: 1.5;
+            transition: all var(--transition);
+            display: none;
+        }
+
+        .threshold-live.ok {
+            display: block;
+            background: rgba(34,197,94,0.09);
+            color: var(--green);
+            border: 1px solid rgba(34,197,94,0.2);
+        }
+
+        .threshold-live.warn {
+            display: block;
+            background: rgba(245,158,11,0.12);
+            color: var(--amber);
+            border: 1px solid rgba(245,158,11,0.28);
+        }
+
+        .threshold-live.warn-manual {
+            display: block;
+            background: rgba(168,85,247,0.1);
+            color: var(--purple);
+            border: 1px solid rgba(168,85,247,0.25);
+        }
+
+        /* ===================== INSIGHT ROW ===================== */
+        .insight-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 13px;
+        }
+
+        .insight-row:last-child { border-bottom: none; padding-bottom: 0; }
+        .insight-row:first-child { padding-top: 0; }
+
+        .insight-key { color: var(--text-muted); display: flex; align-items: center; gap: 8px; }
+        .insight-val { font-weight: 600; color: var(--text); }
+
+        /* ===================== HISTORY MINI CHART ===================== */
+        .mini-chart {
+            display: flex;
+            align-items: flex-end;
+            gap: 3px;
+            height: 40px;
+            margin-top: 12px;
+        }
+
+        .mini-bar {
+            flex: 1;
+            border-radius: 3px 3px 0 0;
+            min-height: 4px;
+            transition: height 0.6s ease;
+        }
+
+        /* ===================== LOADING SHIMMER ===================== */
+        @keyframes shimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+
+        .shimmer {
+            background: linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.1) 50%, rgba(255,255,255,0.04) 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.8s ease-in-out infinite;
+            border-radius: 6px;
+        }
+
+        /* ===================== ALERTS PANEL ===================== */
+        .alert-banner {
+            border-radius: var(--radius-sm);
+            padding: 14px 18px;
+            margin-bottom: 20px;
+            display: none;
+            align-items: center;
+            gap: 12px;
+            font-size: 13px;
+            font-weight: 500;
+            animation: slide-in 0.3s ease;
+        }
+
+        @keyframes slide-in {
+            from { transform: translateY(-10px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .alert-banner.warn {
+            background: rgba(245,158,11,0.12);
+            border: 1px solid rgba(245,158,11,0.3);
+            color: var(--amber);
+            display: flex;
+        }
+
+        .alert-banner.danger {
+            background: rgba(239,68,68,0.12);
+            border: 1px solid rgba(239,68,68,0.3);
+            color: var(--red);
+            display: flex;
+        }
+
+        /* ===================== FOOTER ===================== */
+        footer {
+            margin-top: 40px;
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-sub);
+        }
+
+        /* ===================== SECTION SPACING ===================== */
+        .section-gap { margin-bottom: 20px; }
+
+        /* ===================== DIVIDER ===================== */
+        .divider {
+            height: 1px;
+            background: var(--border);
+            margin: 20px 0;
+        }
+
+        /* ===================== MANUAL SECTION ===================== */
+        #manualSection {
+            overflow: hidden;
+            max-height: 0;
+            transition: max-height 0.5s cubic-bezier(0.4,0,0.2,1), opacity 0.3s ease;
+            opacity: 0;
+        }
+
+        #manualSection.visible {
+            max-height: 400px;
+            opacity: 1;
+        }
+
+        /* ===================== TOOLTIP ===================== */
+        .info-tip {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.1);
+            font-size: 10px;
+            color: var(--text-sub);
+            cursor: help;
+            transition: background var(--transition);
+        }
+
+        .info-tip:hover { background: rgba(255,255,255,0.2); }
+
+        /* ===================== BADGE ===================== */
+        .badge-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 3px 9px;
+            border-radius: 50px;
+            font-size: 11px;
+            font-weight: 600;
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            background: rgba(255,255,255,0.04);
+        }
+
+        /* ===================== SCROLLBAR ===================== */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+    </style>
+</head>
+<body>
+    <!-- Background orbs -->
+    <div class="bg-orb bg-orb-1"></div>
+    <div class="bg-orb bg-orb-2"></div>
+    <div class="bg-orb bg-orb-3"></div>
+
+    <div class="page-wrapper">
+        <!-- HEADER -->
+        <header>
+            <div class="brand">
+                <div class="brand-icon">🌿</div>
+                <div class="brand-text">
+                    <h1>SmartGarden Pro</h1>
+                    <p>Hệ thống điều khiển vườn thông minh</p>
+                </div>
+            </div>
+            <div class="connection-badge disconnected" id="connBadge">
+                <div class="connection-dot"></div>
+                <span id="connText">Đang kết nối...</span>
+            </div>
+        </header>
+
+        <!-- ALERT BANNER -->
+        <div class="alert-banner" id="alertBanner">
+            <span id="alertIcon">⚠️</span>
+            <span id="alertMsg">Cảnh báo nhiệt độ cao!</span>
+        </div>
+
+        <!-- TIMESTAMP -->
+        <div class="timestamp-bar">
+            <span>🕐</span> Cập nhật lần cuối: <span id="lastUpdate">--</span>
+        </div>
+
+        <!-- TOP SENSOR CARDS — ROW 1: Nhiệt độ / Độ ẩm / Chế độ -->
+        <div class="grid-3 section-gap" id="sensorRow">
+            <!-- Temp Card -->
+            <div class="sensor-card sensor-card-temp">
+                <div class="sensor-glow" style="background: var(--amber);"></div>
+                <div class="sensor-label">🌡️ Nhiệt độ</div>
+                <div class="sensor-value temp-color">
+                    <span id="curT">--</span><span class="sensor-unit">°C</span>
+                </div>
+                <div class="sensor-sub" id="tempStatus">Đang tải...</div>
+                <div class="mini-chart" id="tempChart"></div>
+            </div>
+
+            <!-- Humidity Card -->
+            <div class="sensor-card sensor-card-hum">
+                <div class="sensor-glow" style="background: var(--cyan);"></div>
+                <div class="sensor-label">💧 Độ ẩm</div>
+                <div class="sensor-value hum-color">
+                    <span id="curH">--</span><span class="sensor-unit">%</span>
+                </div>
+                <div class="sensor-sub" id="humStatus">Đang tải...</div>
+                <div class="mini-chart" id="humChart"></div>
+            </div>
+
+            <!-- Mode Status Card -->
+            <div class="sensor-card sensor-card-status">
+                <div class="sensor-glow" style="background: var(--purple);"></div>
+                <div class="sensor-label">⚙️ Chế độ hiện tại</div>
+                <div class="sensor-value" id="modeDisplay" style="font-size:32px; margin-top: 8px;">--</div>
+                <div class="sensor-sub" id="modeDesc">Đang tải...</div>
+                <div style="margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap;">
+                    <div class="status-chip" id="fanStatusChip"><div class="status-chip-dot"></div> Quạt</div>
+                    <div class="status-chip" id="mistStatusChip"><div class="status-chip-dot"></div> Phun sương</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TOP SENSOR CARDS — ROW 2: Ánh sáng / Thời tiết -->
+        <div class="grid-2 section-gap">
+
+            <!-- Light Card -->
+            <div class="sensor-card sensor-card-light">
+                <div class="sensor-glow" style="background: #facc15;"></div>
+                <div class="sensor-label">☀️ Ánh sáng (BH1750)</div>
+                <div class="sensor-value yellow-color">
+                    <span id="curLux">--</span><span class="sensor-unit"> lx</span>
+                </div>
+                <div class="sensor-sub" id="luxStatus">Đang tải...</div>
+                <div class="light-bar-wrap" style="margin-top: 12px;">
+                    <div id="luxBar" class="light-bar"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-sub); margin-top:4px;">
+                    <span>🌑 Tối</span><span>💡 Vừa</span><span>☀️ Nắng</span>
+                </div>
+            </div>
+
+            <!-- Weather / Rain Card -->
+            <div class="sensor-card sensor-card-rain">
+                <div class="sensor-glow" style="background: #38bdf8;"></div>
+                <div class="sensor-label">🌤️ Thời tiết (Cảm biến mưa D0)</div>
+                <span class="weather-icon-wrap" id="weatherIcon">⏳</span>
+                <div class="weather-label" id="weatherLabel">Đang tải...</div>
+                <div class="weather-sub" id="weatherSub">Đang phân tích...</div>
+                <div style="margin-top:10px; display:flex; align-items:center; gap:8px; font-size:12px;">
+                    <span style="color:var(--text-muted);">Ngưỡng:</span>
+                    <span id="rainRawVal" style="font-weight:700;">--</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- MAIN GRID -->
+        <div class="grid-main">
+            <!-- LEFT COLUMN: Chế độ điều khiển → Ngưỡng điều khiển → Thủ công -->
+            <div>
+                <!-- MODE SWITCHER CARD -->
+                <div class="card section-gap">
+                    <div class="card-title">
+                        <div class="card-title-icon" style="background: rgba(168,85,247,0.15);">⚙️</div>
+                        Chế độ điều khiển
+                    </div>
+                    <div class="mode-switcher">
+                        <button class="mode-btn" id="btnAuto" onclick="setMode(0)">
+                            🤖 Tự động
+                        </button>
+                        <button class="mode-btn" id="btnManual" onclick="setMode(1)">
+                            🎛️ Thủ công
+                        </button>
+                    </div>
+                    <div style="margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-xs); background: rgba(255,255,255,0.03); border: 1px solid var(--border);">
+                        <p style="font-size: 12px; color: var(--text-muted); line-height: 1.6;" id="modeHintText">
+                            🤖 <strong>Tự động:</strong> Hệ thống tự điều chỉnh thiết bị dựa trên ngưỡng đã cài đặt.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- THRESHOLD: below mode switcher -->
+                <div class="card section-gap">
+                    <div class="card-title">
+                        <div class="card-title-icon" style="background: rgba(245,158,11,0.15);">🎯</div>
+                        Ngưỡng điều khiển
+                        <span style="margin-left:auto; font-size:10px; font-weight:500; color:var(--text-sub); text-transform:none; letter-spacing:0;">✅ Cả hai chế độ</span>
+                    </div>
+
+                    <!-- Temperature Slider -->
+                    <div class="threshold-item">
+                        <div class="threshold-header">
+                            <div class="threshold-label">
+                                <span class="icon">🌡️</span>
+                                Nhiệt độ bật quạt
+                                <span class="info-tip" title="Quạt sẽ tự bật khi nhiệt độ vượt ngưỡng này">?</span>
+                            </div>
+                            <div class="threshold-value">
+                                <span class="threshold-number temp-color" id="valNhiet">--</span>
+                                <span class="threshold-unit">°C</span>
+                            </div>
+                        </div>
+                        <p class="threshold-desc">Quạt bật khi nhiệt độ vượt ngưỡng này</p>
+                        <input type="range" min="20" max="45" value="30"
+                               class="slider temp-slider"
+                               id="sldNhiet"
+                               oninput="liveThresholdUpdate(this, 'valNhiet', 20, 45)"
+                               onchange="updateThresholds()">
+                        <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-sub); margin-top: 5px;">
+                            <span>20°C</span><span>45°C</span>
+                        </div>
+                        <div class="threshold-live" id="tempLiveStatus"></div>
+                    </div>
+
+                    <div class="divider"></div>
+
+                    <!-- Humidity Slider -->
+                    <div class="threshold-item">
+                        <div class="threshold-header">
+                            <div class="threshold-label">
+                                <span class="icon">💧</span>
+                                Độ ẩm bật bơm
+                                <span class="info-tip" title="Bơm phun sương sẽ tự bật khi độ ẩm thấp hơn ngưỡng này">?</span>
+                            </div>
+                            <div class="threshold-value">
+                                <span class="threshold-number hum-color" id="valAm">--</span>
+                                <span class="threshold-unit">%</span>
+                            </div>
+                        </div>
+                        <p class="threshold-desc">Bơm bật khi độ ẩm thấp hơn ngưỡng này</p>
+                        <input type="range" min="20" max="90" value="60"
+                               class="slider hum-slider"
+                               id="sldAm"
+                               oninput="liveThresholdUpdate(this, 'valAm', 20, 90)"
+                               onchange="updateThresholds()">
+                        <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-sub); margin-top: 5px;">
+                            <span>20%</span><span>90%</span>
+                        </div>
+                        <div class="threshold-live" id="humLiveStatus"></div>
+                    </div>
+                </div><!-- end threshold card -->
+
+                <!-- MANUAL CONTROL (conditionally shown) -->
+                <div id="manualSection">
+                    <div class="card section-gap">
+                        <div class="card-title">
+                            <div class="card-title-icon" style="background: rgba(168,85,247,0.15);">🎛️</div>
+                            Điều khiển thủ công
+                        </div>
+                        <div class="device-grid">
+                            <!-- Fan -->
+                            <div class="device-card off" id="fanCard">
+                                <div class="device-card-ripple"></div>
+                                <span class="device-card-icon" id="fanIcon">🌀</span>
+                                <div class="device-name">Quạt thông gió</div>
+                                <div class="device-status-text" id="fanStatusLabel">TẮT</div>
+                                <button class="device-toggle-btn" id="btnFan" onclick="toggleDevice('Web_Quat')">Bật quạt</button>
+                            </div>
+                            <!-- Mist -->
+                            <div class="device-card off" id="mistCard">
+                                <div class="device-card-ripple"></div>
+                                <span class="device-card-icon" id="mistIcon">🌫️</span>
+                                <div class="device-name">Phun sương</div>
+                                <div class="device-status-text" id="mistStatusLabel">TẮT</div>
+                                <button class="device-toggle-btn" id="btnMist" onclick="toggleDevice('Web_PhunSuong')">Bật bơm</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT COLUMN: Thông số hệ thống (compact) + Phân tích môi trường + Firebase -->
+            <div>
+                <!-- SYSTEM STATS CARD — compact, nhỏ hơn ngưỡng điều khiển -->
+                <div class="card card-compact section-gap">
+                    <div class="card-title">
+                        <div class="card-title-icon" style="background: rgba(59,130,246,0.15); width:22px; height:22px; font-size:11px;">📊</div>
+                        Thông số hệ thống
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">🌡️ Nhiệt độ</span>
+                        <span class="insight-val temp-color" id="insT">--°C</span>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">💧 Độ ẩm</span>
+                        <span class="insight-val hum-color" id="insH">--%</span>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">☀️ Ánh sáng</span>
+                        <span class="insight-val yellow-color" id="insLux">-- lx</span>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">🌧️ Mưa</span>
+                        <span class="insight-val sky-color" id="insRain">--</span>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">🔥 Ng. nhiệt độ</span>
+                        <span class="insight-val" id="insThT">--°C</span>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">🌊 Ng. độ ẩm</span>
+                        <span class="insight-val" id="insThH">--%</span>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">⚙️ Chế độ</span>
+                        <span class="insight-val" id="insMode">--</span>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">🌀 Quạt</span>
+                        <span class="insight-val" id="insFan">--</span>
+                    </div>
+                    <div class="insight-row">
+                        <span class="insight-key">🌫️ Bơm</span>
+                        <span class="insight-val" id="insMist">--</span>
+                    </div>
+                </div>
+
+                <!-- ENVIRONMENT ANALYSIS -->
+                <div class="card section-gap">
+                    <div class="card-title">
+                        <div class="card-title-icon" style="background: rgba(34,197,94,0.15);">🌱</div>
+                        Phân tích môi trường
+                    </div>
+
+                    <div style="margin-bottom: 16px;">
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
+                            <span style="color: var(--text-muted);">Mức độ nhiệt</span>
+                            <span id="heatLevel" style="font-weight: 600;">--</span>
+                        </div>
+                        <div style="height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden;">
+                            <div id="heatBar" style="height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(to right, #22c55e, #f59e0b, #ef4444); transition: width 0.8s ease;"></div>
+                        </div>
+                    </div>
+
+                    <div style="margin-bottom: 16px;">
+                        <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px;">
+                            <span style="color: var(--text-muted);">Mức độ ẩm</span>
+                            <span id="moistLevel" style="font-weight: 600;">--</span>
+                        </div>
+                        <div style="height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden;">
+                            <div id="moistBar" style="height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(to right, #ef4444, #f59e0b, #06b6d4); transition: width 0.8s ease;"></div>
+                        </div>
+                    </div>
+
+                    <div style="padding: 12px; border-radius: var(--radius-xs); background: rgba(255,255,255,0.03); border: 1px solid var(--border);">
+                        <p style="font-size: 12px; color: var(--text-muted); line-height: 1.6;" id="envAdvice">
+                            🔄 Đang phân tích môi trường...
+                        </p>
+                    </div>
+                </div>
+
+                <!-- FIREBASE INFO -->
+                <div class="card">
+                    <div class="card-title">
+                        <div class="card-title-icon" style="background: rgba(6,182,212,0.15);">⚡</div>
+                        Thông tin Firebase
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <span class="badge-pill">🔥 Firebase Realtime DB</span>
+                        <span class="badge-pill">🌐 ESP32</span>
+                        <span class="badge-pill">🔄 Real-time</span>
+                    </div>
+                    <div style="margin-top: 14px; padding: 12px; border-radius: var(--radius-xs); background: rgba(255,255,255,0.03); border: 1px solid var(--border);">
+                        <p style="font-size: 11px; color: var(--text-sub); line-height: 1.7; font-family: monospace;">
+                            📡 vuoncaythongminhesp32<br>
+                            📂 SmartGarden/<br>
+                            🔗 Lắng nghe dữ liệu theo thời gian thực
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- FOOTER -->
+        <footer>
+            <p>SmartGarden Pro &copy; 2025 · Điều khiển vườn thông minh qua Firebase + ESP32</p>
+        </footer>
+    </div>
+
+    <script>
+        /* ===== FIREBASE CONFIG ===== */
+        const firebaseConfig = {
+            apiKey: "AIzaSyCuYj1ukQf1n5eU2q7tgbXeRA_cPDJ2ecg",
+            databaseURL: "https://vuoncaythongminhesp32-default-rtdb.firebaseio.com/"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const gardenRef = db.ref('SmartGarden');
+
+        /* ===== STATE ===== */
+        let currentData = {};
+        let tempHistory = [];
+        let humHistory = [];
+        let isConnected = false;
+
+        /* ===== CONNECTION MONITORING ===== */
+        const connRef = db.ref('.info/connected');
+        connRef.on('value', snap => {
+            isConnected = snap.val() === true;
+            const badge = document.getElementById('connBadge');
+            const text = document.getElementById('connText');
+            badge.className = 'connection-badge ' + (isConnected ? 'connected' : 'disconnected');
+            text.textContent = isConnected ? 'Đã kết nối' : 'Mất kết nối';
+        });
+
+        /* ===== MAIN DATA LISTENER ===== */
+        gardenRef.on('value', (snapshot) => {
+            currentData = snapshot.val() || {};
+            renderAll(currentData);
+            updateLastTime();
+        });
+
+        function renderAll(data) {
+            /* Mode */
+            const isManual = data.Mode == 1;
+            const modeDisplay = document.getElementById('modeDisplay');
+            modeDisplay.textContent = isManual ? '🎛️ Thủ công' : '🤖 Tự động';
+            modeDisplay.className = 'sensor-value ' + (isManual ? 'mode-color-manual' : 'mode-color-auto');
+            modeDisplay.style.fontSize = '26px';
+            document.getElementById('modeDesc').textContent = isManual
+                ? 'Bạn đang điều khiển thủ công thiết bị'
+                : 'Hệ thống tự động điều chỉnh theo ngưỡng';
+
+            /* Mode buttons */
+            document.getElementById('btnAuto').className = 'mode-btn' + (!isManual ? ' auto-active' : '');
+            document.getElementById('btnManual').className = 'mode-btn' + (isManual ? ' manual-active' : '');
+            document.getElementById('modeHintText').innerHTML = isManual
+                ? '🎛️ <strong>Thủ công:</strong> Bạn có toàn quyền bật/tắt từng thiết bị theo ý muốn.'
+                : '🤖 <strong>Tự động:</strong> Hệ thống tự điều chỉnh thiết bị dựa trên ngưỡng đã cài đặt.';
+
+            /* Manual section visibility */
+            const sec = document.getElementById('manualSection');
+            if (isManual) { sec.classList.add('visible'); } else { sec.classList.remove('visible'); }
+
+            /* Thresholds */
+            const nt = data.NguongNhiet || 30;
+            const na = data.NguongAm || 60;
+            document.getElementById('valNhiet').textContent = nt;
+            document.getElementById('sldNhiet').value = nt;
+            updateSliderTrack(document.getElementById('sldNhiet'), 20, 45);
+            document.getElementById('valAm').textContent = na;
+            document.getElementById('sldAm').value = na;
+            updateSliderTrack(document.getElementById('sldAm'), 20, 90);
+
+            /* Sensor values */
+            const t   = parseFloat(data.NhietDo) || 0;
+            const h   = parseFloat(data.DoAm)    || 0;
+            const lux = parseInt(data.AnhSang)   || 0;
+            const isRaining = (data.CamBienMua == 1);
+            const rainRaw   = parseInt(data.GiaTriMua) >= 0 ? parseInt(data.GiaTriMua) : '--';
+
+            document.getElementById('curT').textContent = t.toFixed(1);
+            document.getElementById('curH').textContent = h.toFixed(1);
+
+            /* Status texts on sensor cards */
+            document.getElementById('tempStatus').textContent = getTempStatus(t, nt);
+            document.getElementById('humStatus').textContent = getHumStatus(h, na);
+
+            /* Light sensor card */
+            document.getElementById('curLux').textContent = lux.toLocaleString();
+            document.getElementById('luxStatus').textContent = getLuxStatus(lux);
+            const luxPct = Math.min(100, (lux / 65535) * 100);
+            document.getElementById('luxBar').style.width = luxPct + '%';
+
+            /* Weather / Rain card */
+            renderWeatherCard(isRaining, lux, rainRaw);
+
+            /* Insights panel */
+            document.getElementById('insT').textContent    = t.toFixed(1) + '°C';
+            document.getElementById('insH').textContent    = h.toFixed(1) + '%';
+            document.getElementById('insLux').textContent  = lux.toLocaleString() + ' lx';
+            document.getElementById('insRain').textContent = isRaining ? '🌧️ Có mưa' : '☀️ Không mưa';
+            document.getElementById('insThT').textContent  = nt + '°C';
+            document.getElementById('insThH').textContent  = na + '%';
+            document.getElementById('insMode').textContent = isManual ? '🎛 Thủ công' : '🤖 Tự động';
+            document.getElementById('insFan').textContent  = data.Web_Quat == 1 ? '✅ Đang bật' : '❌ Đang tắt';
+            document.getElementById('insMist').textContent = data.Web_PhunSuong == 1 ? '✅ Đang bật' : '❌ Đang tắt';
+
+            /* Status chips */
+            updateChip('fanStatusChip', data.Web_Quat == 1, '🌀 Quạt');
+            updateChip('mistStatusChip', data.Web_PhunSuong == 1, '🌫️ Phun sương');
+
+            /* Device cards */
+            updateDeviceCard('fanCard', 'fanIcon', 'fanStatusLabel', 'btnFan', data.Web_Quat == 1, 'Quạt', 'on');
+            updateDeviceCard('mistCard', 'mistIcon', 'mistStatusLabel', 'btnMist', data.Web_PhunSuong == 1, 'Bơm', 'mist-on');
+
+            /* Environment analysis */
+            analyzeEnvironment(t, h, nt, na);
+
+            /* Alert */
+            checkAlerts(t, h, nt, na);
+
+            /* Mini charts */
+            addToHistory(tempHistory, t, 12);
+            addToHistory(humHistory, h, 12);
+            renderMiniChart('tempChart', tempHistory, 0, 50, '#f59e0b');
+            renderMiniChart('humChart', humHistory, 0, 100, '#06b6d4');
+
+            /* Ngưỡng live status — hiện cả Auto lẫn Manual */
+            updateThresholdStatus(t, h, nt, na, isManual);
+        }
+
+        function updateChip(id, isOn, label) {
+            const el = document.getElementById(id);
+            el.className = 'status-chip ' + (isOn ? 'on' : 'off');
+            el.innerHTML = `<div class="status-chip-dot"></div> ${label}`;
+        }
+
+        function updateDeviceCard(cardId, iconId, labelId, btnId, isOn, name, onClass) {
+            const card = document.getElementById(cardId);
+            const label = document.getElementById(labelId);
+            const btn = document.getElementById(btnId);
+
+            card.className = 'device-card ' + (isOn ? onClass : 'off');
+            label.textContent = isOn ? 'ĐANG BẬT' : 'ĐANG TẮT';
+            btn.textContent = isOn ? `Tắt ${name}` : `Bật ${name}`;
+        }
+
+        function getTempStatus(t, threshold) {
+            if (t > threshold + 5) return '🔥 Rất nóng – quạt cần bật';
+            if (t > threshold) return '♨️ Vượt ngưỡng – quạt bật';
+            if (t > threshold - 3) return '🌤️ Gần ngưỡng – chú ý';
+            return '✅ Nhiệt độ ổn định';
+        }
+
+        function getHumStatus(h, threshold) {
+            if (h < threshold - 10) return '🏜️ Rất khô – bơm cần bật';
+            if (h < threshold) return '💨 Dưới ngưỡng – bơm bật';
+            if (h < threshold + 5) return '🌿 Gần ngưỡng – chú ý';
+            return '✅ Độ ẩm ổn định';
+        }
+
+        function getLuxStatus(lux) {
+            if (lux < 10)    return '🌑 Tối hoàn toàn (ban đêm)';
+            if (lux < 200)   return '🌒 Ánh sáng yếu';
+            if (lux < 1000)  return '🌤️ Thiếu sáng – đủ cho cây trong nhà';
+            if (lux < 10000) return '⛅ Ánh sáng vừa – khá tốt cho cây';
+            if (lux < 30000) return '🌞 Ánh sáng tốt – lý tưởng cho cây';
+            return '☀️ Ánh sáng rất mạnh (trời nắng gắt)';
+        }
+
+        function renderWeatherCard(isRaining, lux, rawVal) {
+            let icon, label, sub, iconClass;
+
+            if (isRaining) {
+                icon = '🌧️';  label = 'Đang có mưa';       sub = 'Cảm biến D0 phát hiện nước'; iconClass = 'rain-anim';
+            } else if (lux < 50) {
+                icon = '🌙';  label = 'Ban đêm / Trong nhà'; sub = 'Ánh sáng rất thấp, trời tối';     iconClass = 'cloud-anim';
+            } else if (lux < 1000) {
+                icon = '⛅';  label = 'Trời u ám';          sub = 'Ít ánh sáng, có thể sắp mưa';       iconClass = 'cloud-anim';
+            } else if (lux < 15000) {
+                icon = '🌤️'; label = 'Trời nhiều mây';    sub = 'Ánh sáng vừa phải';               iconClass = 'cloud-anim';
+            } else {
+                icon = '☀️';  label = 'Trời nắng đẹp';      sub = 'Ánh sáng mạnh, không có mưa';       iconClass = 'sun-anim';
+            }
+
+            const iconEl = document.getElementById('weatherIcon');
+            iconEl.textContent = icon;
+            iconEl.className   = 'weather-icon-wrap ' + iconClass;
+
+            document.getElementById('weatherLabel').textContent = label;
+            document.getElementById('weatherSub').textContent   = sub;
+
+            // Hiển thị trạng thái D0 digital (không phải ADC)
+            const rainEl = document.getElementById('rainRawVal');
+            if (isRaining) {
+                rainEl.textContent = 'D0 = LOW — 🌧️ Đang mưa';
+                rainEl.style.color = 'var(--cyan)';
+            } else {
+                rainEl.textContent = 'D0 = HIGH — ⛅ Không mưa';
+                rainEl.style.color = 'var(--text-muted)';
+            }
+        }
+
+        /* ===== NGUỠNG LIVE STATUS — Hiện trong CẢ hai chế độ ===== */
+        function updateThresholdStatus(t, h, nt, na, isManual) {
+            const tempEl = document.getElementById('tempLiveStatus');
+            const humEl  = document.getElementById('humLiveStatus');
+
+            const tempOver = t > nt;
+            const humLow   = h < na;
+            const modeSuffix = isManual ? ' — Chế độ Thủ công' : ' — Chế độ Tự động';
+
+            // Nhiệt độ
+            if (tempOver) {
+                // Thủ công: cảnh báo tim (purple), Tự động: cảnh báo vàng (amber)
+                tempEl.className = 'threshold-live ' + (isManual ? 'warn-manual' : 'warn');
+                tempEl.innerHTML = `${isManual ? '🟣' : '⚠️'} Hiện tại <strong>${t.toFixed(1)}°C</strong> &gt; ngưỡng <strong>${nt}°C</strong>
+                    ${isManual ? '— Nên bật quạt thủ công' : '— Quạt đang được bật tự động'}`;
+            } else {
+                tempEl.className = 'threshold-live ok';
+                tempEl.innerHTML = `✅ Hiện tại <strong>${t.toFixed(1)}°C</strong> &le; ngưỡng <strong>${nt}°C</strong> — Ổn định${modeSuffix}`;
+            }
+
+            // Độ ẩm
+            if (humLow) {
+                humEl.className = 'threshold-live ' + (isManual ? 'warn-manual' : 'warn');
+                humEl.innerHTML = `${isManual ? '🟣' : '⚠️'} Hiện tại <strong>${h.toFixed(1)}%</strong> &lt; ngưỡng <strong>${na}%</strong>
+                    ${isManual ? '— Nên bật bơm thủ công' : '— Bơm đang được bật tự động'}`;
+            } else {
+                humEl.className = 'threshold-live ok';
+                humEl.innerHTML = `✅ Hiện tại <strong>${h.toFixed(1)}%</strong> &ge; ngưỡng <strong>${na}%</strong> — Đủ ẩm${modeSuffix}`;
+            }
+        }
+
+        function analyzeEnvironment(t, h, nt, na) {
+            /* Progress bars */
+            const heatPct = Math.min(100, Math.max(0, ((t - 20) / (50 - 20)) * 100));
+            const moistPct = Math.min(100, Math.max(0, (h / 100) * 100));
+
+            document.getElementById('heatBar').style.width = heatPct + '%';
+            document.getElementById('moistBar').style.width = moistPct + '%';
+
+            const heatLevels = [
+                [30, '❄️ Mát mẻ', '#06b6d4'],
+                [36, '🌤️ Ấm áp', '#22c55e'],
+                [40, '♨️ Nóng', '#f59e0b'],
+                [Infinity, '🔥 Rất nóng', '#ef4444']
+            ];
+
+            const moistLevels = [
+                [30, '🏜️ Rất khô', '#ef4444'],
+                [50, '💨 Khô', '#f59e0b'],
+                [70, '🌿 Ẩm vừa', '#22c55e'],
+                [Infinity, '🌊 Rất ẩm', '#06b6d4']
+            ];
+
+            const [, hl, hc] = heatLevels.find(([max]) => t < max);
+            const [, ml, mc] = moistLevels.find(([max]) => h < max);
+
+            document.getElementById('heatLevel').textContent = hl;
+            document.getElementById('heatLevel').style.color = hc;
+            document.getElementById('moistLevel').textContent = ml;
+            document.getElementById('moistLevel').style.color = mc;
+
+            /* Advice */
+            let advice = '';
+            if (t > nt && h < na) advice = '⚠️ Nhiệt độ cao và độ ẩm thấp – nên bật cả quạt và bơm phun sương.';
+            else if (t > nt) advice = '🌀 Nhiệt độ đang vượt ngưỡng. Quạt thông gió đang/sẽ được kích hoạt.';
+            else if (h < na) advice = '💧 Độ ẩm thấp hơn ngưỡng. Bơm phun sương đang/sẽ được kích hoạt.';
+            else advice = '✅ Môi trường đang trong điều kiện lý tưởng. Hệ thống ổn định.';
+            document.getElementById('envAdvice').textContent = advice;
+        }
+
+        function checkAlerts(t, h, nt, na) {
+            const banner = document.getElementById('alertBanner');
+            const msg = document.getElementById('alertMsg');
+            const icon = document.getElementById('alertIcon');
+            if (t > nt + 8) {
+                banner.className = 'alert-banner danger';
+                icon.textContent = '🔥';
+                msg.textContent = `Cảnh báo! Nhiệt độ ${t.toFixed(1)}°C – vượt ngưỡng ${nt}°C quá nhiều!`;
+            } else if (h < na - 15) {
+                banner.className = 'alert-banner danger';
+                icon.textContent = '🏜️';
+                msg.textContent = `Cảnh báo! Độ ẩm ${h.toFixed(1)}% – quá thấp so với ngưỡng ${na}%!`;
+            } else if (t > nt + 3 || h < na - 5) {
+                banner.className = 'alert-banner warn';
+                icon.textContent = '⚠️';
+                msg.textContent = t > nt + 3
+                    ? `Lưu ý: Nhiệt độ ${t.toFixed(1)}°C đang tiếp cận mức cao.`
+                    : `Lưu ý: Độ ẩm ${h.toFixed(1)}% đang thấp hơn ngưỡng.`;
+            } else {
+                banner.className = 'alert-banner';
+                banner.style.display = 'none';
+                return;
+            }
+            banner.style.display = 'flex';
+        }
+
+        /* ===== SLIDER LIVE UPDATE ===== */
+        function liveThresholdUpdate(el, labelId, min, max) {
+            document.getElementById(labelId).textContent = el.value;
+            updateSliderTrack(el, min, max);
+        }
+
+        function updateSliderTrack(el, min, max) {
+            const pct = ((el.value - min) / (max - min)) * 100;
+            el.style.setProperty('--pct', pct + '%');
+        }
+
+        /* ===== FIREBASE ACTIONS ===== */
+        function setMode(m) { gardenRef.update({ Mode: m }); }
+
+        function updateThresholds() {
+            gardenRef.update({
+                NguongNhiet: parseInt(document.getElementById('sldNhiet').value),
+                NguongAm: parseInt(document.getElementById('sldAm').value)
+            });
+        }
+
+        function toggleDevice(path) {
+            let val = currentData[path] == 1 ? 0 : 1;
+            let update = {}; update[path] = val;
+            gardenRef.update(update);
+        }
+
+        /* ===== HISTORY & MINI CHART ===== */
+        function addToHistory(arr, val, maxLen) {
+            arr.push(val);
+            if (arr.length > maxLen) arr.shift();
+        }
+
+        function renderMiniChart(containerId, data, min, max, color) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+            if (data.length === 0) return;
+            data.forEach(val => {
+                const pct = Math.max(4, ((val - min) / (max - min)) * 100);
+                const bar = document.createElement('div');
+                bar.className = 'mini-bar';
+                bar.style.cssText = `height: ${pct}%; background: ${color}; opacity: ${0.3 + (pct / 100) * 0.7};`;
+                container.appendChild(bar);
+            });
+        }
+
+        /* ===== LAST UPDATE TIMESTAMP ===== */
+        function updateLastTime() {
+            const now = new Date();
+            document.getElementById('lastUpdate').textContent = now.toLocaleTimeString('vi-VN', {
+                hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+        }
+
+        /* ===== INIT SLIDERS ===== */
+        updateSliderTrack(document.getElementById('sldNhiet'), 20, 45);
+        updateSliderTrack(document.getElementById('sldAm'), 20, 90);
+    </script>
+</body>
+</html>
